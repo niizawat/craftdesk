@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { logger } from '../utils/logger';
 import { ConverterService } from '../services/converter';
+import { CursorPluginToClaudeConverter } from '../converters/cursor-plugin-to-claude-converter';
 import type { SupportedFormat, ConversionOptions } from '../types/converter';
 
 /**
@@ -17,6 +18,7 @@ export function createConvertCommand(): Command {
     .description('Convert crafts to other AI editor formats')
     .argument('[craft-path]', 'Path to craft directory to convert (default: current directory)')
     .option('-t, --to <format>', 'Target format: cursor, cursor-legacy, continue')
+    .option('--from <source>', 'Source format (cursor-plugin)')
     .option('-o, --output <dir>', 'Output directory (default: format-specific default)')
     .option('-a, --all', 'Convert all installed crafts from .claude/ directory')
     .option('--claude-dir <dir>', 'Claude directory path (default: .claude)', '.claude')
@@ -24,6 +26,7 @@ export function createConvertCommand(): Command {
     .option('--list-formats', 'List supported output formats')
     .action(async (craftPath: string | undefined, options: {
       to?: string;
+      from?: string;
       output?: string;
       all?: boolean;
       claudeDir?: string;
@@ -31,6 +34,33 @@ export function createConvertCommand(): Command {
       listFormats?: boolean;
     }) => {
       try {
+        // Cursor plugin -> Claude Code plugin conversion (directory-level)
+        if (options.from === 'cursor-plugin') {
+          const sourceDir = craftPath ? path.resolve(process.cwd(), craftPath) : process.cwd();
+          if (!await fs.pathExists(sourceDir)) {
+            logger.error(`Error: Path not found: ${sourceDir}`);
+            process.exit(1);
+          }
+          const stat = await fs.stat(sourceDir);
+          if (!stat.isDirectory()) {
+            logger.error(`Error: Path must be a directory: ${sourceDir}`);
+            process.exit(1);
+          }
+
+          if (!options.output) {
+            logger.error('Error: --output <dir> is required for --from cursor-plugin');
+            process.exit(1);
+          }
+
+          const destDir = path.resolve(process.cwd(), options.output);
+
+          logger.info('Converting Cursor plugin to Claude Code plugin format...');
+          const converter = new CursorPluginToClaudeConverter();
+          await converter.convert(sourceDir, destDir, process.cwd());
+          logger.success(`✓ Converted plugin written to: ${destDir}`);
+          return;
+        }
+
         const converterService = new ConverterService();
 
         // List formats
@@ -97,10 +127,14 @@ export function createConvertCommand(): Command {
           results.forEach(({ craft, result }) => {
             if (!result.success) {
               logger.error(`\n${craft}:`);
-              result.errors.forEach(error => logger.error(`  - ${error}`));
+              result.errors.forEach(error => {
+                logger.error(`  - ${error}`);
+              });
             } else if (result.warnings.length > 0) {
               logger.warn(`\n${craft} (warnings):`);
-              result.warnings.forEach(warning => logger.warn(`  - ${warning}`));
+              result.warnings.forEach(warning => {
+                logger.warn(`  - ${warning}`);
+              });
             }
           });
 
@@ -154,16 +188,22 @@ export function createConvertCommand(): Command {
 
           if (result.warnings.length > 0) {
             logger.warn('\nWarnings:');
-            result.warnings.forEach(warning => logger.warn(`  - ${warning}`));
+            result.warnings.forEach(warning => {
+              logger.warn(`  - ${warning}`);
+            });
           }
         } else {
           logger.error('✗ Conversion failed');
           logger.error('\nErrors:');
-          result.errors.forEach(error => logger.error(`  - ${error}`));
+          result.errors.forEach(error => {
+            logger.error(`  - ${error}`);
+          });
 
           if (result.warnings.length > 0) {
             logger.warn('\nWarnings:');
-            result.warnings.forEach(warning => logger.warn(`  - ${warning}`));
+            result.warnings.forEach(warning => {
+              logger.warn(`  - ${warning}`);
+            });
           }
 
           process.exit(1);

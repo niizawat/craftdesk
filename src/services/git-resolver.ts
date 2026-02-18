@@ -2,7 +2,7 @@ import path from 'path';
 import fs from 'fs-extra';
 import { execFileSync } from 'child_process';
 import { logger } from '../utils/logger';
-import { CraftDeskJson, DependencyConfig } from '../types/craftdesk-json';
+import type { CraftDeskJson, DependencyConfig } from '../types/craftdesk-json';
 import type { LockEntry } from '../types/craftdesk-lock';
 
 /**
@@ -188,6 +188,30 @@ export class GitResolver {
           // No craftdesk.json found - create a minimal one
           logger.warn(`No craftdesk.json found in ${gitInfo.url}${gitInfo.path ? `#path:${gitInfo.path}` : ''}`);
 
+          const checkPath = gitInfo.path ? path.join(repoTempDir, gitInfo.path) : repoTempDir;
+
+          // Cursor plugin support: fallback to .cursor-plugin/plugin.json for metadata
+          const cursorManifestPath = path.join(checkPath, '.cursor-plugin', 'plugin.json');
+          if (await fs.pathExists(cursorManifestPath)) {
+            const cursorManifest = JSON.parse(await fs.readFile(cursorManifestPath, 'utf-8')) as {
+              name?: string;
+              version?: string;
+              description?: string;
+              author?: unknown;
+            };
+
+            gitInfo.craftDeskJson = {
+              name: cursorManifest.name || path.basename(gitInfo.url, '.git'),
+              version: cursorManifest.version || gitInfo.tag || gitInfo.branch || resolvedCommit.substring(0, 7),
+              type: 'plugin',
+              description: cursorManifest.description || `Git dependency from ${gitInfo.url}`,
+              ...(typeof cursorManifest.author === 'string' ? { author: cursorManifest.author } : {}),
+              dependencies: {}
+            };
+
+            return gitInfo;
+          }
+
           // Try to infer the type from directory structure
           const type = await this.inferCraftType(repoTempDir, gitInfo.path);
 
@@ -254,6 +278,13 @@ export class GitResolver {
 
     // Check for type-indicating files
     const files = await fs.readdir(checkPath);
+
+    // Cursor plugin: .cursor-plugin/plugin.json
+    // This enables git URL installs of Cursor plugins (including monorepos via #path:).
+    const cursorManifestPath = path.join(checkPath, '.cursor-plugin', 'plugin.json');
+    if (files.includes('.cursor-plugin') || await fs.pathExists(cursorManifestPath)) {
+      return 'plugin';
+    }
 
     // Look for SKILL.md, AGENT.md, COMMAND.md, HOOK.md, PLUGIN.md, COLLECTION.md
     if (files.includes('COLLECTION.md')) return 'collection';

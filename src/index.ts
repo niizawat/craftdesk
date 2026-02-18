@@ -86,6 +86,10 @@ if (process.argv.length === 2) {
   logger.log('Format Conversion:');
   logger.log('  craftdesk convert      Convert crafts to other AI editor formats');
   logger.log('');
+  logger.log('Cursor Plugin Conversion:');
+  logger.log('  craftdesk add <url> --from cursor');
+  logger.log('  craftdesk convert <dir> --from cursor-plugin --output <dest>');
+  logger.log('');
   logger.log('Multi-Agent Sync:');
   logger.log('  craftdesk setup-multi-agent  Configure multi-agent sync');
   logger.log('  craftdesk detect-agents      Detect AI coding assistants');

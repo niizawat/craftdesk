@@ -8,7 +8,10 @@ import { configManager } from './config-manager';
 import { settingsManager } from './settings-manager';
 import { multiAgentSync } from './multi-agent-sync';
 import { gitIgnoreManager } from './gitignore-manager';
-import { CraftDeskLock, LockEntry } from '../types/craftdesk-lock';
+import { claudePluginMarketplace } from './claude-plugin-marketplace';
+import { CursorPluginToClaudeConverter } from '../converters/cursor-plugin-to-claude-converter';
+import { craftdeskPluginMarketplaceConfig } from './craftdesk-plugin-marketplace-config';
+import type { CraftDeskLock, LockEntry } from '../types/craftdesk-lock';
 import { ensureDir } from '../utils/file-system';
 import { verifyFileChecksum, formatChecksum } from '../utils/crypto';
 import type { PluginManifest, MCPServerConfig } from '../types/claude-settings';
@@ -347,7 +350,7 @@ export class Installer {
       logger.debug(`Extracted ZIP archive to ${outputDir}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Failed to extract archive: ${message}`);
+      throw new Error(`Failed to extract archive: ${message}`, { cause: error });
     }
   }
 
@@ -431,8 +434,61 @@ export class Installer {
         ...(manifest?.scripts && { scripts: manifest.scripts })
       };
 
-      await settingsManager.registerPlugin(pluginConfig);
-      logger.debug(`Registered plugin ${name} in settings.json`);
+      // Keep CraftDesk settings registration for internal tracking (best-effort).
+      // This should succeed even if Claude Code CLI integration is unavailable.
+      try {
+        await settingsManager.registerPlugin(pluginConfig);
+        logger.debug(`Registered plugin ${name} in CraftDesk settings.json`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.debug(`Failed to register plugin ${name} in CraftDesk settings.json: ${message}`);
+      }
+
+      // CraftDesk's historical behavior was to write a `plugins` key into `.claude/settings.json`,
+      // but Claude Code expects plugin installation through marketplaces or `--plugin-dir`.
+      // To make the plugin available to Claude Code, we generate a local marketplace entry
+      // and install it via the Claude Code CLI (persisted).
+      const projectRoot = process.cwd();
+
+      // Claude Code integration is best-effort (depends on Claude CLI being available).
+      try {
+        const claudeManifestPath = path.join(craftDir, '.claude-plugin', 'plugin.json');
+        const cursorManifestPath = path.join(craftDir, '.cursor-plugin', 'plugin.json');
+
+        // Stage plugin for Claude Code under `.craftdesk/plugins/<name>`.
+        const stagedPluginDir = path.join(projectRoot, '.craftdesk', 'plugins', name);
+        await fs.ensureDir(path.dirname(stagedPluginDir));
+
+        // Rebuild staged plugin directory on each install/update to avoid drift.
+        if (await fs.pathExists(stagedPluginDir)) {
+          await fs.remove(stagedPluginDir);
+        }
+
+        // If this looks like a Cursor plugin, convert into staged dir.
+        // Otherwise, copy the Claude plugin as-is into staged dir.
+        if (await fs.pathExists(cursorManifestPath)) {
+          const converter = new CursorPluginToClaudeConverter();
+          await converter.convert(craftDir, stagedPluginDir, projectRoot);
+        } else if (await fs.pathExists(claudeManifestPath)) {
+          await fs.copy(craftDir, stagedPluginDir, { overwrite: true, errorOnExist: false });
+        } else {
+          // Best-effort fallback; validation will surface issues.
+          await fs.copy(craftDir, stagedPluginDir, { overwrite: true, errorOnExist: false });
+        }
+
+        await claudePluginMarketplace.validatePlugin(projectRoot, stagedPluginDir);
+        await claudePluginMarketplace.upsertMarketplacePlugin(projectRoot, name, stagedPluginDir, {
+          description: manifest?.description,
+          version: entry.version
+        });
+        await claudePluginMarketplace.ensureMarketplaceAdded(projectRoot);
+
+        const marketplaceCfg = await craftdeskPluginMarketplaceConfig.readOrCreate(projectRoot);
+        await claudePluginMarketplace.installPlugin(projectRoot, name, marketplaceCfg.scope);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn(`Claude Code plugin integration skipped for '${name}': ${message}`);
+      }
 
       // Register MCP servers if provided in manifest (official Claude Code field)
       if (manifest?.mcpServers) {

@@ -34,7 +34,7 @@
     "lint:docs": "eslint src/ --rule 'jsdoc/require-jsdoc: error'",
     "docs": "typedoc",
     "docs:watch": "typedoc --watch",
-    "prepare": "npm run build"
+    "prepare": "pnpm run build"
   },
   "keywords": [
     "craftdesk",
@@ -50,9 +50,11 @@
     "adm-zip": "^0.5.10",
     "axios": "^1.6.2",
     "commander": "^14.0.0",
-    "fs-extra": "^11.2.0"
+    "fs-extra": "^11.2.0",
+    "ts-node": "^10.9.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@types/adm-zip": "^0.5.5",
     "@types/fs-extra": "^11.0.4",
     "@types/node": "^24.0.0",

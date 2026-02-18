@@ -881,8 +881,57 @@ craftdesk add company/rails-standards-plugin
 # 5. Plugin tree is added to craftdesk.lock
 ```
 
-**Example Output**:
+### Installing Cursor Plugins (Cursor → Claude Code)
+
+CraftDesk can install **Cursor plugins** from Git URLs and convert them into **Claude Code plugins**.
+
+**Requirements**:
+
+- Claude Code CLI is installed and available as the `claude` command
+
+#### 1) Install a Cursor plugin from GitHub
+
+```bash
+# Repo root is a Cursor plugin (contains .cursor-plugin/plugin.json)
+craftdesk add https://github.com/user/my-cursor-plugin --type plugin --from cursor
+
+# Monorepo: point at the plugin directory (GitHub tree URL)
+craftdesk add https://github.com/user/monorepo/tree/main/plugins/my-cursor-plugin --type plugin --from cursor
+
+# Monorepo: explicit git+ format (branch/tag/commit + subdir)
+craftdesk add git+https://github.com/user/monorepo.git#main#path:plugins/my-cursor-plugin --type plugin --from cursor
 ```
+
+#### 2) Choose install scope for Claude Code
+
+```bash
+# Persist plugin for this repo (recommended for teams)
+craftdesk add https://github.com/user/monorepo/tree/main/plugins/my-cursor-plugin \
+  --type plugin --from cursor --plugin-scope project
+
+# Persist plugin for your user across projects
+craftdesk add https://github.com/user/monorepo/tree/main/plugins/my-cursor-plugin \
+  --type plugin --from cursor --plugin-scope user
+```
+
+#### What CraftDesk creates/updates
+
+- **Staged Claude Code plugin**: `.craftdesk/plugins/<pluginName>/`
+  - Contains `.claude-plugin/plugin.json` (Claude Code format)
+- **Local marketplace**: `.craftdesk/plugin-marketplace/`
+  - `.claude-plugin/marketplace.json` is updated to include the plugin
+  - `.craftdesk/plugin-marketplace/plugins/<pluginName>` is a symlink to the staged plugin
+- **Claude known marketplaces**: `~/.claude/plugins/known_marketplaces.json`
+  - Adds the local marketplace directory (idempotent)
+
+After installation, CraftDesk installs the plugin into Claude Code via:
+`claude plugin install <pluginName>@<marketplaceName> --scope <user|project>`.
+
+**Note**: If you pass a GitHub URL that points to a *marketplace repository root* (no `.cursor-plugin/plugin.json` in that directory), CraftDesk cannot treat it as a single plugin. Point to the directory that contains `.cursor-plugin/plugin.json` instead.
+
+**Example Output**:
+
+```text
 Adding company/rails-standards-plugin...
 Found company/rails-standards-plugin@2.1.0
 Installing company/rails-standards-plugin...

@@ -8,8 +8,9 @@ import { gitResolver } from '../services/git-resolver';
 import { calculateFileChecksum } from '../utils/crypto';
 import { pluginResolver } from '../services/plugin-resolver';
 import { craftWrapper } from '../services/craft-wrapper';
-import { DependencyConfig } from '../types/craftdesk-json';
-import { LockEntry, CraftDeskLock } from '../types/craftdesk-lock';
+import { craftdeskPluginMarketplaceConfig } from '../services/craftdesk-plugin-marketplace-config';
+import type { DependencyConfig } from '../types/craftdesk-json';
+import type { LockEntry, CraftDeskLock } from '../types/craftdesk-lock';
 import fs from 'fs-extra';
 import os from 'os';
 
@@ -22,6 +23,8 @@ interface AddCommandOptions {
   saveExact?: boolean;
   type?: string;
   asPlugin?: boolean;
+  from?: string;
+  pluginScope?: string;
 }
 
 /**
@@ -51,6 +54,8 @@ export function createAddCommand(): Command {
     .option('-E, --save-exact', 'Save exact version')
     .option('-t, --type <type>', 'Specify craft type (skill, agent, command, hook, plugin)')
     .option('--as-plugin', 'Wrap individual craft as a plugin')
+    .option('--from <format>', 'Source format to convert from (e.g., cursor)')
+    .option('--plugin-scope <scope>', 'Claude plugin install scope (user|project)')
     .action(async (craftArg: string, options: AddCommandOptions) => {
       await addCommand(craftArg, options);
     });
@@ -214,6 +219,16 @@ async function addCommand(craftArg: string, options: AddCommandOptions): Promise
       };
 
       displayInfo = `${craftInfo.name}@${craftInfo.version}`;
+    }
+
+    // Apply plugin install scope override (persisted in `.craftdesk/plugin-marketplace/marketplace.json`)
+    if (lockEntry.type === 'plugin' && options.pluginScope) {
+      const scope = options.pluginScope.trim();
+      if (scope !== 'user' && scope !== 'project') {
+        logger.error(`Invalid --plugin-scope value: ${scope} (expected user|project)`);
+        process.exit(1);
+      }
+      await craftdeskPluginMarketplaceConfig.setScope(process.cwd(), scope);
     }
 
     // Determine which dependency field to use
@@ -444,14 +459,14 @@ async function isPlugin(craftDir: string): Promise<boolean> {
  * Handle plugin installation with dependency resolution
  *
  * @param craftName - Name of the craft/plugin being installed
- * @param lockEntry - Lock entry containing version and dependency information
+ * @param _lockEntry - Lock entry containing version and dependency information (reserved for future use)
  * @param craftDir - Path to the craft installation directory
  * @param lockfile - Current lockfile object to update with resolved dependencies
  * @returns Promise that resolves when plugin and dependencies are installed
  */
 async function handlePluginInstall(
   craftName: string,
-  lockEntry: LockEntry,
+  _lockEntry: LockEntry,
   craftDir: string,
   lockfile: CraftDeskLock
 ): Promise<void> {
@@ -489,7 +504,7 @@ async function handlePluginInstall(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         logger.error(`Failed to install ${depName}: ${message}`);
-        throw new Error(`Plugin dependency installation failed: ${depName}`);
+        throw new Error(`Plugin dependency installation failed: ${depName}`, { cause: error });
       }
     }
 
@@ -685,6 +700,6 @@ async function handleCraftWrapping(
   } catch (error) {
     logger.failSpinner();
     const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Failed to wrap craft as plugin: ${message}`);
+    throw new Error(`Failed to wrap craft as plugin: ${message}`, { cause: error });
   }
 }
